@@ -4,6 +4,16 @@ import 'package:geolocator/geolocator.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+class GeoLatLng {
+  final double latitude;
+  final double longitude;
+
+  const GeoLatLng({
+    required this.latitude,
+    required this.longitude,
+  });
+}
+
 /// 실시간 트래킹 상태 스냅샷 모델 (REQ-COM-02, REQ-RUN-03)
 class TrackingSnapshot {
   final double deltaKm;        // 직전 이벤트 대비 증가 거리 (km)
@@ -13,6 +23,7 @@ class TrackingSnapshot {
   final int spm;               // 분당 스텝 수 (Steps Per Minute)
   final double? latitude;      // 현재 위도
   final double? longitude;     // 현재 경도
+  final List<GeoLatLng> routePoints; // 개인 러닝 이동 경로 좌표
   final bool isCheatDetected;  // 1차 치팅 감지 여부 (REQ-RUN-03)
   final String? cheatReason;   // 치팅 판정 사유
   final bool isForegroundActive;
@@ -25,6 +36,7 @@ class TrackingSnapshot {
     this.spm = 0,
     this.latitude,
     this.longitude,
+    this.routePoints = const [],
     this.isCheatDetected = false,
     this.cheatReason,
     this.isForegroundActive = false,
@@ -50,6 +62,7 @@ class RunningTrackerService {
   // 기본 기준 좌표 (부산 주례/동서대 인근 fallback)
   double? _currentLat = 35.1465;
   double? _currentLng = 129.0072;
+  final List<GeoLatLng> _routePoints = [];
 
   double _totalKm = 0.0;
   int _totalSteps = 0;
@@ -64,6 +77,21 @@ class RunningTrackerService {
   bool get isMockMode => _isMockMode;
   double? get currentLatitude => _currentLat;
   double? get currentLongitude => _currentLng;
+  List<GeoLatLng> get routePoints => List.unmodifiable(_routePoints);
+
+  void _appendRoutePoint(double? lat, double? lng) {
+    if (lat == null || lng == null) return;
+    final pt = GeoLatLng(latitude: lat, longitude: lng);
+    if (_routePoints.isEmpty) {
+      _routePoints.add(pt);
+      return;
+    }
+    final last = _routePoints.last;
+    if ((last.latitude - pt.latitude).abs() > 0.00001 ||
+        (last.longitude - pt.longitude).abs() > 0.00001) {
+      _routePoints.add(pt);
+    }
+  }
 
   /// 1. 포그라운드 서비스 및 위치/활동 감지 권한 요청 플로우 (REQ-COM-01)
   Future<bool> requestPermissions() async {
@@ -118,6 +146,7 @@ class RunningTrackerService {
     _lastPosition = null;
     _lastTimestamp = DateTime.now();
     _initialPedometerSteps = null;
+    _routePoints.clear();
 
     // 시작 시 현재 위치 한 번 조회해 지도 초기 중심/마커 반영
     if (!_isMockMode) {
@@ -134,6 +163,7 @@ class RunningTrackerService {
       } catch (_) {}
     }
 
+    _appendRoutePoint(_currentLat, _currentLng);
     _emitSnapshot(deltaKm: 0.0);
 
     if (!_isMockMode) {
@@ -201,6 +231,7 @@ class RunningTrackerService {
     final now = DateTime.now();
     _currentLat = pos.latitude;
     _currentLng = pos.longitude;
+    _appendRoutePoint(_currentLat, _currentLng);
 
     if (_lastPosition == null) {
       _lastPosition = pos;
@@ -265,6 +296,7 @@ class RunningTrackerService {
     final baseLng = _currentLng ?? 129.0072;
     _currentLat = baseLat + ((deltaKm * 0.7) / 111.0);
     _currentLng = baseLng + ((deltaKm * 0.7) / 88.0);
+    _appendRoutePoint(_currentLat, _currentLng);
 
     _segmentSteps += simulatedSteps;
     _evaluateAndEmit(
@@ -327,6 +359,7 @@ class RunningTrackerService {
           spm: _currentSpm,
           latitude: _currentLat,
           longitude: _currentLng,
+          routePoints: List<GeoLatLng>.from(_routePoints),
           isCheatDetected: isCheatDetected,
           cheatReason: cheatReason,
           isForegroundActive: _isRunning && !_isMockMode,

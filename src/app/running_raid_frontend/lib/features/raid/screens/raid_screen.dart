@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../auth/providers/auth_provider.dart';
+import '../../mypage/providers/mypage_provider.dart';
 import '../providers/raid_provider.dart';
 import '../services/raid_socket_service.dart';
 
@@ -18,6 +19,43 @@ String _resolveBossImageAsset(_BossVisualElement element) {
     case _BossVisualElement.abyss:
       return 'assets/images/boss_abyss_hydra.png';
   }
+}
+
+Color _resolveBossAccentByName(String bossName) {
+  if (bossName.contains('서리') ||
+      bossName.contains('와이번') ||
+      bossName.contains('빙결') ||
+      bossName.contains('글라시아')) {
+    return const Color(0xFF4CE5FF);
+  }
+  if (bossName.contains('심연') ||
+      bossName.contains('히드라') ||
+      bossName.contains('어둠') ||
+      bossName.contains('카이저')) {
+    return const Color(0xFFB46CFF);
+  }
+  return const Color(0xFFFF6A3D);
+}
+
+_BossVisualElement _resolveBossElementByName(String bossName, [int index = 0]) {
+  if (bossName.contains('서리') ||
+      bossName.contains('와이번') ||
+      bossName.contains('빙결') ||
+      bossName.contains('글라시아')) {
+    return _BossVisualElement.ice;
+  }
+  if (bossName.contains('심연') ||
+      bossName.contains('히드라') ||
+      bossName.contains('어둠') ||
+      bossName.contains('카이저')) {
+    return _BossVisualElement.abyss;
+  }
+  if (bossName.contains('화염') ||
+      bossName.contains('골렘') ||
+      bossName.contains('이그니스')) {
+    return _BossVisualElement.fire;
+  }
+  return _BossVisualElement.values[index % _BossVisualElement.values.length];
 }
 
 class RaidScreen extends ConsumerStatefulWidget {
@@ -55,27 +93,6 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
     _didConnectLobby = true;
   }
 
-  _BossVisualElement _resolveElement(String bossName, int index) {
-    if (bossName.contains('서리') ||
-        bossName.contains('와이번') ||
-        bossName.contains('빙결') ||
-        bossName.contains('글라시아')) {
-      return _BossVisualElement.ice;
-    }
-    if (bossName.contains('심연') ||
-        bossName.contains('히드라') ||
-        bossName.contains('어둠') ||
-        bossName.contains('카이저')) {
-      return _BossVisualElement.abyss;
-    }
-    if (bossName.contains('화염') ||
-        bossName.contains('골렘') ||
-        bossName.contains('이그니스')) {
-      return _BossVisualElement.fire;
-    }
-    return _BossVisualElement.values[index % _BossVisualElement.values.length];
-  }
-
   void _showMatchingRestrictedDialog(
       BuildContext context, RaidBattleState state) {
     showDialog(
@@ -107,7 +124,6 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
     );
   }
 
-  /// 관리자(ADMIN) 전용 레이드 개설 다이얼로그 -> POST /api/admin/raids
   void _showCreateRaidDialog(BuildContext context, WidgetRef ref) {
     final bossNameController = TextEditingController(text: '심연의 카이저');
     final durationController = TextEditingController(text: '45');
@@ -282,7 +298,6 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
     });
   }
 
-  /// 대기실 참여자 프로필 조회 및 실시간 채팅 바텀시트 (다크 골드 RPG 스타일)
   void _showLobbyChatAndParticipantsSheet(
       BuildContext context, WidgetRef ref) {
     _ensureLobbySocketConnected();
@@ -878,10 +893,11 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
       });
     }
 
-    ref.listen<String?>(
-      raidProvider.select((s) => s.cheatWarningMessage),
+    ref.listen<int>(
+      raidProvider.select((s) => s.cheatEventCount),
       (prev, next) {
-        if (next != null && next != prev) {
+        final message = ref.read(raidProvider).cheatWarningMessage;
+        if (next > (prev ?? 0) && message != null) {
           showDialog(
             context: context,
             barrierDismissible: false,
@@ -896,7 +912,7 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
                       style: TextStyle(fontWeight: FontWeight.w900)),
                 ],
               ),
-              content: Text(next, style: const TextStyle(height: 1.4)),
+              content: Text(message, style: const TextStyle(height: 1.4)),
               actions: [
                 FilledButton(
                   onPressed: () {
@@ -1069,7 +1085,6 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            // 외곽 골드 이중 프레임
             Positioned.fill(
               child: IgnorePointer(
                 child: Padding(
@@ -1096,7 +1111,6 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
                 ),
               ),
             ),
-
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
               child: Column(
@@ -1163,7 +1177,6 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
-
                   if (raidState.penaltyRpDelta != 0 ||
                       raidState.isMatchingRestricted) ...[
                     Container(
@@ -1202,7 +1215,6 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
                       ),
                     ),
                   ],
-
                   Expanded(
                     child: ListView.separated(
                       padding: const EdgeInsets.only(bottom: 125),
@@ -1210,7 +1222,8 @@ class _RaidScreenState extends ConsumerState<RaidScreen> {
                       separatorBuilder: (_, __) => const SizedBox(height: 14),
                       itemBuilder: (context, index) {
                         final room = raidState.rooms[index];
-                        final element = _resolveElement(room.bossName, index);
+                        final element =
+                            _resolveBossElementByName(room.bossName, index);
                         return _ElementalRaidRoomCard(
                           index: index,
                           room: room,
@@ -1647,44 +1660,196 @@ class _RaidCardBackdropPainter extends CustomPainter {
       oldDelegate.accent != accent;
 }
 
-class _RaidBattleScreen extends ConsumerWidget {
+class _RaidBattleScreen extends ConsumerStatefulWidget {
   const _RaidBattleScreen();
 
+  @override
+  ConsumerState<_RaidBattleScreen> createState() => _RaidBattleScreenState();
+}
+
+class _RaidBattleScreenState extends ConsumerState<_RaidBattleScreen> {
   static const Color _bgDark = Color(0xFF0E1D16);
   static const Color _cardDark = Color(0xFF13261D);
   static const Color _goldBorder = Color(0xFFB8964E);
   static const Color _goldBright = Color(0xFFE5C57B);
 
-  Color _resolveBossAccent(String bossName) {
-    if (bossName.contains('서리') ||
-        bossName.contains('와이번') ||
-        bossName.contains('빙결') ||
-        bossName.contains('글라시아')) {
-      return const Color(0xFF4CE5FF);
-    }
-    if (bossName.contains('심연') ||
-        bossName.contains('히드라') ||
-        bossName.contains('어둠') ||
-        bossName.contains('카이저')) {
-      return const Color(0xFFB46CFF);
-    }
-    return const Color(0xFFFF6A3D);
+  bool _victoryDialogShown = false;
+  bool _raidRecordedForBattle = false;
+
+  void _recordRaidToMyPageOnce(
+    RaidBattleState state, {
+    required bool isDefeated,
+  }) {
+    if (_raidRecordedForBattle) return;
+    if (state.myDistanceKm <= 0 && !isDefeated) return;
+    _raidRecordedForBattle = true;
+
+    final bossName = state.activeRoom?.bossName ?? '레이드 보스';
+    final myDistanceKm = state.myDistanceKm;
+    final myPaceFormatted = state.myPaceFormatted;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(mypageProvider.notifier).recordRaidResult(
+            bossName: bossName,
+            myDistanceKm: myDistanceKm,
+            durationSec: 0,
+            paceText: myPaceFormatted,
+            isDefeated: isDefeated,
+          );
+    });
   }
 
-  _BossVisualElement _resolveElement(String bossName) {
-    if (bossName.contains('서리') ||
-        bossName.contains('와이번') ||
-        bossName.contains('빙결') ||
-        bossName.contains('글라시아')) {
-      return _BossVisualElement.ice;
-    }
-    if (bossName.contains('심연') ||
-        bossName.contains('히드라') ||
-        bossName.contains('어둠') ||
-        bossName.contains('카이저')) {
-      return _BossVisualElement.abyss;
-    }
-    return _BossVisualElement.fire;
+  void _showBossDefeatedDialog(BuildContext context, RaidBattleState state) {
+    if (_victoryDialogShown || !mounted) return;
+    _victoryDialogShown = true;
+    _recordRaidToMyPageOnce(state, isDefeated: true);
+
+    final bossName = state.activeRoom?.bossName ?? '레이드 보스';
+    final bossAccent = _resolveBossAccentByName(bossName);
+    final bossElement = _resolveBossElementByName(bossName);
+    final totalPartyKm = state.rankings.fold<double>(
+      0.0,
+      (sum, item) => sum + item.distanceKm,
+    );
+    final myRankIndex = state.rankings.indexWhere((r) => r.isMe);
+    final myRank = myRankIndex >= 0 ? myRankIndex + 1 : 1;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: _bgDark,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: bossAccent, width: 1.8),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.emoji_events_rounded, color: _goldBright, size: 26),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '보스 처치 성공!',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    color: _goldBright,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 108,
+                height: 108,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.black.withValues(alpha: 0.35),
+                  border: Border.all(color: bossAccent, width: 2.2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: bossAccent.withValues(alpha: 0.45),
+                      blurRadius: 16,
+                    ),
+                  ],
+                ),
+                child: ClipOval(
+                  child: Transform.scale(
+                    scale: 1.18,
+                    child: Image.asset(
+                      _resolveBossImageAsset(bossElement),
+                      width: 108,
+                      height: 108,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => CustomPaint(
+                        painter: _RaidBossEmblemPainter(
+                          element: bossElement,
+                          accent: bossAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '축하합니다! [$bossName] 보스를 처치했습니다!',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: _cardDark,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: _goldBorder.withValues(alpha: 0.45)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '• 내 기록: ${state.myDistanceKm.toStringAsFixed(2)} km · 페이스 ${state.myPaceFormatted}',
+                      style: const TextStyle(
+                        color: Color(0xFFA7D469),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '• 파티 순위: ${state.rankings.length}명 중 $myRank위 (파티 총 ${totalPartyKm.toStringAsFixed(2)} km)',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                '확인을 누르면 레이드 선택 창으로 돌아갑니다.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white60,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await ref
+                    .read(raidProvider.notifier)
+                    .confirmBossDefeatedAndReturnToLobby();
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: _goldBright,
+                foregroundColor: const Color(0xFF14211A),
+                textStyle: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+              child: const Text('확인'),
+            ),
+          ],
+        ),
+      );
+    });
   }
 
   void _confirmAbandonPenalty(BuildContext context, WidgetRef ref) {
@@ -1740,14 +1905,23 @@ class _RaidBattleScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(raidProvider);
     final room = state.activeRoom!;
     final hpRatio = state.bossMaxHp > 0
         ? (state.bossRemainingHp / state.bossMaxHp).clamp(0.0, 1.0)
         : 0.0;
-    final bossAccent = _resolveBossAccent(room.bossName);
-    final element = _resolveElement(room.bossName);
+    final bossAccent = _resolveBossAccentByName(room.bossName);
+    final element = _resolveBossElementByName(room.bossName);
+
+    final isDefeated = state.isCompleted || state.bossRemainingHp <= 0.005;
+    if (!isDefeated && _victoryDialogShown) {
+      _victoryDialogShown = false;
+      _raidRecordedForBattle = false;
+    }
+    if (isDefeated && !_victoryDialogShown) {
+      _showBossDefeatedDialog(context, state);
+    }
 
     return Scaffold(
       backgroundColor: _bgDark,
@@ -1757,6 +1931,76 @@ class _RaidBattleScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (isDefeated) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF2B2312), Color(0xFF17291E)],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _goldBright, width: 1.6),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.emoji_events_rounded,
+                          color: _goldBright, size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '🎉 [${room.bossName}] 보스 토벌 완료! 확인을 눌러 레이드 목록으로 돌아가세요.',
+                          style: const TextStyle(
+                            color: _goldBright,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (state.cheatWarningMessage != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF3A1315),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFFFF6B5B),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.gpp_bad_rounded,
+                          color: Color(0xFFFF8A80), size: 22),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          state.cheatWarningMessage!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => ref
+                            .read(raidProvider.notifier)
+                            .dismissCheatWarning(),
+                        child: const Icon(Icons.close_rounded,
+                            color: Colors.white70, size: 18),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1814,8 +2058,14 @@ class _RaidBattleScreen extends ConsumerWidget {
                   ),
                   GestureDetector(
                     onTap: () {
+                      final latest = ref.read(raidProvider);
+                      _recordRaidToMyPageOnce(
+                        latest,
+                        isDefeated: latest.bossRemainingHp <= 0.005,
+                      );
                       ref.read(raidProvider.notifier).finishRaidAndShowResult();
-                      _showRaidResultSheet(context, ref);
+                      _showBossDefeatedDialog(
+                          context, ref.read(raidProvider));
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -1869,7 +2119,7 @@ class _RaidBattleScreen extends ConsumerWidget {
                         ),
                         Switch.adaptive(
                           value: state.isMockMode,
-                          activeColor: _goldBright,
+                          activeTrackColor: _goldBright,
                           onChanged: (v) =>
                               ref.read(raidProvider.notifier).toggleMockMode(v),
                         ),
@@ -2248,125 +2498,6 @@ class _RaidBattleScreen extends ConsumerWidget {
           ),
         ),
       ),
-    );
-  }
-
-  void _showRaidResultSheet(BuildContext context, WidgetRef ref) {
-    final state = ref.read(raidProvider);
-    final totalPartyKm = state.rankings.fold<double>(
-      0.0,
-      (sum, item) => sum + item.distanceKm,
-    );
-    final myRankIndex = state.rankings.indexWhere((r) => r.isMe);
-    final myRank = myRankIndex >= 0 ? myRankIndex + 1 : 1;
-
-    showModalBottomSheet(
-      context: context,
-      isDismissible: false,
-      backgroundColor: _bgDark,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        side: BorderSide(color: _goldBorder.withValues(alpha: 0.75)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                '🏆 보스 레이드 결과 정산',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: _goldBright,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '내 최종 순위: 전체 ${state.rankings.length}명 중 $myRank위 · 총 ${state.myDistanceKm.toStringAsFixed(2)}km (페이스 ${state.myPaceFormatted})',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFFA7D469),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                '파티원별 데미지 기여도 차트',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 10),
-              ...state.rankings.map((r) {
-                final ratio =
-                    totalPartyKm > 0 ? (r.distanceKm / totalPartyKm) : 0.0;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${r.nickname}${r.isMe ? " (나)" : ""}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            '${r.distanceKm.toStringAsFixed(2)}km (${(ratio * 100).toStringAsFixed(0)}%)',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: ratio,
-                          minHeight: 8,
-                          backgroundColor: _cardDark,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            r.isMe ? _goldBright : Colors.blueGrey,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  ref.read(raidProvider.notifier).exitRaidBattle();
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: _cardDark,
-                  foregroundColor: _goldBright,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  side: BorderSide(color: _goldBorder.withValues(alpha: 0.7)),
-                ),
-                child: const Text(
-                  '대기실로 돌아가기',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

@@ -371,7 +371,7 @@ class _HomeWelcomeScreenState extends ConsumerState<HomeWelcomeScreen> {
     final summary = ref.read(mypageProvider).value;
     if (summary != null && !summary.isCheckedInToday) {
       _autoCheckedDone = true;
-      await ref.read(mypageProvider.notifier).checkIn();
+      ref.read(mypageProvider.notifier).checkIn();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -471,271 +471,316 @@ class _HomeWelcomeScreenState extends ConsumerState<HomeWelcomeScreen> {
 
           // [UI 레이어 1] 상단 위젯들 & 하단 메뉴 버튼들
           SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final bool isCompactHeight = constraints.maxHeight < 520;
+                final double tierRingSize =
+                    constraints.maxWidth < 360 ? 96.0 : 120.0;
+
+                return Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Column(
                     children: [
-                      PointerInterceptor(
-                        child: _GamePillFrame(
-                          child: _GameOutlineText(
-                            dateText,
-                            fontSize: 15.5,
-                          ),
-                        ),
-                      ),
-                      PointerInterceptor(
-                        child: _GamePillFrame(
-                          child: _GameOutlineText(
-                            timeText,
-                            fontSize: 15.5,
-                            tabularFigures: true,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      PointerInterceptor(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            setState(() {
-                              _isMenuOpen = false;
-                              _showCalendarOverlay = true;
-                            });
-                          },
-                          child: _GamePillFrame(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _MiniGreenCalendarIcon(streakText: '$streak일'),
-                                const SizedBox(width: 7),
-                                _GameOutlineText(
-                                  '$streak일',
-                                  fontSize: 15.5,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (!_isMenuOpen)
-                        PointerInterceptor(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => _navigateTo('/mypage'),
-                            child: _GameTierRing(
-                              tier: tier,
-                              nickname: authUser?.nickname ?? '러너',
-                            ),
-                          ),
-                        )
-                      else
-                        const SizedBox(width: 120, height: 120),
-                      Column(
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          if (!_isMenuOpen)
-                            PointerInterceptor(
+                          Flexible(
+                            child: PointerInterceptor(
                               child: _GamePillFrame(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 8,
+                                    horizontal: 10, vertical: 7),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: _GameOutlineText(
+                                    dateText,
+                                    fontSize: 15,
+                                  ),
                                 ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.wb_sunny_rounded,
-                                      size: 21,
-                                      color: Color(0xFFFFB300),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: PointerInterceptor(
+                              child: _GamePillFrame(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 7),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: _GameOutlineText(
+                                    timeText,
+                                    fontSize: 15,
+                                    tabularFigures: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: PointerInterceptor(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  setState(() {
+                                    _isMenuOpen = false;
+                                    _showCalendarOverlay = true;
+                                  });
+                                },
+                                child: _GamePillFrame(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 7,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _MiniGreenCalendarIcon(
+                                          streakText: '$streak일'),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: _GameOutlineText(
+                                          '$streak일',
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          if (!_isMenuOpen)
+                            Flexible(
+                              child: PointerInterceptor(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _navigateTo('/mypage'),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: _GameTierRing(
+                                      size: tierRingSize,
+                                      tier: tier,
+                                      nickname: authUser?.nickname ?? '러너',
                                     ),
-                                    SizedBox(width: 5),
-                                    _GameOutlineText(
-                                      '14°C',
-                                      fontSize: 15.5,
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             )
                           else
-                            const SizedBox(width: 78, height: 42),
-                          const SizedBox(height: 10),
-                          PointerInterceptor(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _rotateFieldCamera,
-                              child: Container(
-                                width: 46,
-                                height: 46,
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFC65D57),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                      color: Colors.white, width: 2),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color:
-                                          Colors.black.withValues(alpha: 0.22),
-                                      blurRadius: 7,
-                                      offset: const Offset(0, 3),
+                            SizedBox(
+                              width: tierRingSize,
+                              height: tierRingSize,
+                            ),
+                          const SizedBox(width: 6),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!_isMenuOpen)
+                                PointerInterceptor(
+                                  child: _GamePillFrame(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 7,
                                     ),
-                                  ],
-                                ),
-                                child: Container(
-                                  decoration: const BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.wb_sunny_rounded,
+                                          size: 20,
+                                          color: Color(0xFFFFB300),
+                                        ),
+                                        SizedBox(width: 4),
+                                        _GameOutlineText(
+                                          '14°C',
+                                          fontSize: 15,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                  child: Transform.rotate(
-                                    angle: -_currentBearing * 3.14159 / 180,
-                                    child: const Icon(
-                                      Icons.explore,
-                                      size: 24,
-                                      color: Color(0xFFE53935),
+                                )
+                              else
+                                const SizedBox(width: 72, height: 40),
+                              const SizedBox(height: 10),
+                              PointerInterceptor(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _rotateFieldCamera,
+                                  child: Container(
+                                    width: 46,
+                                    height: 46,
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFC65D57),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                          color: Colors.white, width: 2),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.22),
+                                          blurRadius: 7,
+                                          offset: const Offset(0, 3),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Container(
+                                      decoration: const BoxDecoration(
+                                        color: Colors.white,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Transform.rotate(
+                                        angle: -_currentBearing * 3.14159 / 180,
+                                        child: const Icon(
+                                          Icons.explore,
+                                          size: 24,
+                                          color: Color(0xFFE53935),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                  const Spacer(),
-                  SizedBox(
-                    width: 300,
-                    height: 245,
-                    child: Stack(
-                      alignment: Alignment.bottomCenter,
-                      children: [
-                        if (_isMenuOpen) ...[
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(
-                                painter: _MenuArcLinePainter(),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 22,
-                            child: PointerInterceptor(
-                              child: _CircleMenuAction(
-                                size: 68,
-                                gradientColors: const [
-                                  Color(0xFF4B2B2B),
-                                  Color(0xFF28181A),
-                                ],
-                                accentColor: const Color(0xFFFF6E5A),
-                                icon: Icons.local_fire_department,
-                                label: '레이드',
-                                onTap: () => _navigateTo('/raid'),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: 26,
-                            top: 76,
-                            child: PointerInterceptor(
-                              child: _CircleMenuAction(
-                                size: 68,
-                                gradientColors: const [
-                                  Color(0xFF4A4024),
-                                  Color(0xFF262113),
-                                ],
-                                accentColor: const Color(0xFFFFCA4B),
-                                icon: Icons.person,
-                                label: 'MY',
-                                onTap: () => _navigateTo('/mypage'),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            right: 26,
-                            top: 76,
-                            child: PointerInterceptor(
-                              child: _CircleMenuAction(
-                                size: 68,
-                                gradientColors: const [
-                                  Color(0xFF1F4742),
-                                  Color(0xFF102422),
-                                ],
-                                accentColor: const Color(0xFF2EE6C5),
-                                icon: Icons.directions_run,
-                                label: '러닝',
-                                onTap: () => _navigateTo('/running'),
-                              ),
-                            ),
-                          ),
-                        ],
-                        PointerInterceptor(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              setState(() {
-                                _isMenuOpen = !_isMenuOpen;
-                              });
-                            },
-                            child: Container(
-                              width: 96,
-                              height: 96,
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color(0xFF3A434A),
-                                    Color(0xFF1B2024),
-                                  ],
-                                ),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: const Color(0xFFFF8A3D),
-                                  width: 2.6,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFFFF7A2F)
-                                        .withValues(alpha: 0.28),
-                                    blurRadius: 14,
-                                    spreadRadius: 1,
+                      if (!isCompactHeight) const Spacer() else const SizedBox(height: 12),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(
+                          width: 300,
+                          height: _isMenuOpen ? 245 : 104,
+                          child: Stack(
+                            alignment: Alignment.bottomCenter,
+                            children: [
+                              if (_isMenuOpen) ...[
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: _MenuArcLinePainter(),
+                                    ),
                                   ),
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
+                                ),
+                                Positioned(
+                                  top: 22,
+                                  child: PointerInterceptor(
+                                    child: _CircleMenuAction(
+                                      size: 68,
+                                      gradientColors: const [
+                                        Color(0xFF4B2B2B),
+                                        Color(0xFF28181A),
+                                      ],
+                                      accentColor: const Color(0xFFFF6E5A),
+                                      icon: Icons.local_fire_department,
+                                      label: '레이드',
+                                      onTap: () => _navigateTo('/raid'),
+                                    ),
                                   ),
-                                ],
+                                ),
+                                Positioned(
+                                  left: 26,
+                                  top: 76,
+                                  child: PointerInterceptor(
+                                    child: _CircleMenuAction(
+                                      size: 68,
+                                      gradientColors: const [
+                                        Color(0xFF4A4024),
+                                        Color(0xFF262113),
+                                      ],
+                                      accentColor: const Color(0xFFFFCA4B),
+                                      icon: Icons.person,
+                                      label: 'MY',
+                                      onTap: () => _navigateTo('/mypage'),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  right: 26,
+                                  top: 76,
+                                  child: PointerInterceptor(
+                                    child: _CircleMenuAction(
+                                      size: 68,
+                                      gradientColors: const [
+                                        Color(0xFF1F4742),
+                                        Color(0xFF102422),
+                                      ],
+                                      accentColor: const Color(0xFF2EE6C5),
+                                      icon: Icons.directions_run,
+                                      label: '러닝',
+                                      onTap: () => _navigateTo('/running'),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              PointerInterceptor(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    setState(() {
+                                      _isMenuOpen = !_isMenuOpen;
+                                    });
+                                  },
+                                  child: Container(
+                                    width: 96,
+                                    height: 96,
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Color(0xFF3A434A),
+                                          Color(0xFF1B2024),
+                                        ],
+                                      ),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: const Color(0xFFFF8A3D),
+                                        width: 2.6,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: const Color(0xFFFF7A2F)
+                                              .withValues(alpha: 0.28),
+                                          blurRadius: 14,
+                                          spreadRadius: 1,
+                                        ),
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.45),
+                                          blurRadius: 12,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Icon(
+                                      _isMenuOpen ? Icons.close : Icons.menu,
+                                      size: 34,
+                                      color: _isMenuOpen
+                                          ? Colors.white
+                                          : const Color(0xFFFF9E44),
+                                    ),
+                                  ),
+                                ),
                               ),
-                              child: Icon(
-                                _isMenuOpen ? Icons.close : Icons.menu,
-                                size: 34,
-                                color: _isMenuOpen
-                                    ? Colors.white
-                                    : const Color(0xFFFF9E44),
-                              ),
-                            ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                ],
-              ),
+                );
+              },
             ),
           ),
 
@@ -797,15 +842,19 @@ class _HomeWelcomeScreenState extends ConsumerState<HomeWelcomeScreen> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            '${_now.year}년 ${_now.month}월 출석부',
-                                            style: const TextStyle(
-                                              fontSize: 16.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: Color(0xFFF6E7C1),
-                                              letterSpacing: 0.2,
+                                          Flexible(
+                                            child: Text(
+                                              '${_now.year}년 ${_now.month}월 출석부',
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 16.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: Color(0xFFF6E7C1),
+                                                letterSpacing: 0.2,
+                                              ),
                                             ),
                                           ),
+                                          const SizedBox(width: 8),
                                           Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 9,
@@ -1179,19 +1228,23 @@ class _MiniGreenCalendarIcon extends StatelessWidget {
 }
 
 class _GameTierRing extends StatelessWidget {
+  final double size;
   final String tier;
   final String nickname;
 
   const _GameTierRing({
+    this.size = 120.0,
     required this.tier,
     required this.nickname,
   });
 
   @override
   Widget build(BuildContext context) {
+    final bool compact = size < 110;
+
     return Container(
-      width: 120,
-      height: 120,
+      width: size,
+      height: size,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
         color: const Color(0xFF2E7D32),
@@ -1206,6 +1259,7 @@ class _GameTierRing extends StatelessWidget {
         ],
       ),
       child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         decoration: BoxDecoration(
           color: Colors.white,
           shape: BoxShape.circle,
@@ -1214,18 +1268,27 @@ class _GameTierRing extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.shield, size: 28, color: Color(0xFF78909C)),
-            const SizedBox(height: 3),
-            _GameOutlineText(
-              tier,
-              fontSize: 13,
-              strokeWidth: 2.6,
+            Icon(
+              Icons.shield,
+              size: compact ? 22 : 28,
+              color: const Color(0xFF78909C),
             ),
             const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _GameOutlineText(
+                tier,
+                fontSize: compact ? 11 : 13,
+                strokeWidth: 2.6,
+              ),
+            ),
+            const SizedBox(height: 1),
             Text(
               nickname,
-              style: const TextStyle(
-                fontSize: 10,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: compact ? 9 : 10,
                 fontWeight: FontWeight.w700,
                 color: Colors.black54,
               ),
@@ -1362,7 +1425,6 @@ class _MiniAttendanceCalendar extends StatelessWidget {
         const double crossSpacing = 0.5;
         const double mainSpacing = 4.0;
         final double slotWidth = (constraints.maxWidth - crossSpacing * 6) / 7;
-        // image_6870fd.jpg에서 조금만 더 키운 비율 (1.0, 상한 68.0)
         final double circleSize = (slotWidth * 1.0).clamp(40.0, 68.0);
 
         return GridView.builder(
@@ -1398,13 +1460,11 @@ class _MiniAttendanceCalendar extends StatelessWidget {
               textColor =
                   isToday ? const Color(0xFFFFE082) : const Color(0xFFF7FAF6);
             } else if (isMissedPastDay) {
-              // 다크 버건디 + 코랄 레드 테두리
               fillColor = const Color(0xFF2B1A1D);
               borderColor = const Color(0xFFB85450);
               borderWidth = 1.9;
               textColor = const Color(0xFFECA8A4);
             } else {
-              // 아직 출석기간이 아닌 다음 날짜: 다크 슬레이트 원형
               fillColor = const Color(0xFF202A24);
               borderColor = const Color(0xFF3E4F45);
               borderWidth = 1.25;

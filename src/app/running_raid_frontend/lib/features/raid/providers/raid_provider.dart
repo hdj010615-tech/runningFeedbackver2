@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/dio_client.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../mypage/providers/mypage_provider.dart';
 import '../../running/services/running_tracker_service.dart';
 import '../services/raid_socket_service.dart';
 
@@ -91,6 +92,7 @@ class RaidBattleState {
   final List<RaidParticipantRank> rankings;
   final List<String> combatLogs;
   final String? cheatWarningMessage;
+  final int cheatEventCount;
   final bool isCompleted;
 
   // 대기실 채팅, 참여자 프로필, 퇴장/이탈 보정 상태
@@ -120,6 +122,7 @@ class RaidBattleState {
     this.rankings = const [],
     this.combatLogs = const [],
     this.cheatWarningMessage,
+    this.cheatEventCount = 0,
     this.isCompleted = false,
     this.lobbyParticipants = const [],
     this.chatMessages = const [],
@@ -169,6 +172,7 @@ class RaidBattleState {
     List<String>? combatLogs,
     String? cheatWarningMessage,
     bool clearCheatWarning = false,
+    int? cheatEventCount,
     bool? isCompleted,
     List<RaidLobbyParticipant>? lobbyParticipants,
     List<RaidChatMessageEvent>? chatMessages,
@@ -199,6 +203,7 @@ class RaidBattleState {
       cheatWarningMessage: clearCheatWarning
           ? null
           : (cheatWarningMessage ?? this.cheatWarningMessage),
+      cheatEventCount: cheatEventCount ?? this.cheatEventCount,
       isCompleted: isCompleted ?? this.isCompleted,
       lobbyParticipants: lobbyParticipants ?? this.lobbyParticipants,
       chatMessages: chatMessages ?? this.chatMessages,
@@ -240,14 +245,12 @@ class RaidNotifier extends Notifier<RaidBattleState> {
   String _currentNickname = '러너';
   bool _lobbySocketInitialized = false;
 
-  /// 레이드 개설이 허용된 관리자 ID 목록 (실제 관리자 ID에 맞게 조정)
   static const Set<String> _adminUserIds = {
     'admin',
     'admin_01',
     'user_admin',
   };
 
-  /// 클라이언트 1차 비속어 필터링 금칙어 목록
   static const List<String> _profanityWords = [
     '시발',
     '씨발',
@@ -327,7 +330,8 @@ class RaidNotifier extends Notifier<RaidBattleState> {
         RaidRoom(
           id: 'raid_03',
           bossName: '심연의 히드라',
-          startTime: DateTime.now().add(const Duration(minutes: 55, seconds: 0)),
+          startTime:
+              DateTime.now().add(const Duration(minutes: 55, seconds: 0)),
           durationMinutes: 90,
           targetHpKm: 30.0,
           participantTiers: const ['PLATINUM IV', 'GOLD I', 'GOLD II'],
@@ -389,7 +393,36 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     );
   }
 
-  /// 대기실 화면 진입 시 소켓 연결 + 실시간 채팅/제재 리스너 등록
+  void _stopBattleTimersAndTracker() {
+    _battleSecondTimer?.cancel();
+    _delta10SecTimer?.cancel();
+    _trackerSub?.cancel();
+    unawaited(_trackerService.stopTracking());
+  }
+
+  void _syncRaidToMyPage({required bool isDefeated}) {
+    final room = state.activeRoom;
+    if (room == null) return;
+    ref.read(mypageProvider.notifier).recordRaidResult(
+          bossName: room.bossName,
+          myDistanceKm: state.myDistanceKm,
+          durationSec: state.elapsedSeconds,
+          paceText: state.myPaceFormatted,
+          isDefeated: isDefeated,
+        );
+  }
+
+  void _triggerCheatWarning(String reason) {
+    state = state.copyWith(
+      cheatWarningMessage: reason,
+      cheatEventCount: state.cheatEventCount + 1,
+      combatLogs: [
+        '🚫 [치팅 감지] $_currentNickname 공격 무효화 ($reason)',
+        ...state.combatLogs,
+      ].take(6).toList(),
+    );
+  }
+
   void connectLobbySocket({
     required String userId,
     required String nickname,
@@ -422,21 +455,28 @@ class RaidNotifier extends Notifier<RaidBattleState> {
 
     _hpSub?.cancel();
     _hpSub = _socketService.hpStream.listen((event) {
+      final nextHp = event.remainingHp.clamp(0.0, state.bossMaxHp);
+      final completed = nextHp <= 0.005;
       final updatedLogs = [
         '⚔️ ${event.lastAttacker}의 타격! -${event.damage.toStringAsFixed(2)}km',
+        if (completed) '🎉 [${state.activeRoom?.bossName ?? "보스"}] 토벌 완료!',
         ...state.combatLogs,
       ].take(6).toList();
 
+      if (completed) {
+        _stopBattleTimersAndTracker();
+      }
+
       state = state.copyWith(
-        bossRemainingHp: event.remainingHp.clamp(0.0, state.bossMaxHp),
+        bossRemainingHp: completed ? 0.0 : nextHp,
         combatLogs: updatedLogs,
-        isCompleted: event.remainingHp <= 0,
+        isCompleted: completed,
       );
     });
 
     _cheatSub?.cancel();
     _cheatSub = _socketService.cheatWarningStream.listen((msg) {
-      state = state.copyWith(cheatWarningMessage: msg);
+      _triggerCheatWarning(msg);
     });
 
     _chatSub?.cancel();
@@ -465,7 +505,6 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     });
   }
 
-  /// 관리자(ADMIN) ID 전용 레이드 개설 -> POST /api/admin/raids
   Future<bool> createAdminRaid({
     required String bossName,
     required DateTime startTime,
@@ -524,7 +563,6 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     return true;
   }
 
-  /// 대기실 채팅 전송 + 클라이언트 1차 비속어 필터링
   String? sendLobbyChat({
     required String userId,
     required String nickname,
@@ -565,7 +603,6 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     return null;
   }
 
-  /// 채팅 신고 및 퇴장 처리 시뮬레이션/소켓 송신
   void reportAndKickParticipant({
     required RaidChatMessageEvent targetMessage,
     required String reason,
@@ -604,7 +641,6 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     );
   }
 
-  /// 대기실 입장 시도 + 개인 러닝과 동일한 실시간 트래커 시작
   Future<bool> enterRaidBattle({
     required RaidRoom room,
     required String userId,
@@ -701,11 +737,17 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     return true;
   }
 
-  /// 실제 이동/센서 스냅샷 수신 -> 거리·속도·SPM·보스 HP·순위 반영
   void _onRaidTrackingSnapshot(TrackingSnapshot snap) {
     if (!state.isInBattle || state.isCompleted) return;
 
-    if (snap.isCheatDetected) {
+    final rawDeltaKm = (snap.totalKm - _lastTrackedKm).clamp(0.0, 10.0);
+    final isSpeedOrCadenceCheat =
+        snap.speedKmh >= 28.0 || (rawDeltaKm > 0.05 && snap.spm == 0);
+
+    if (snap.isCheatDetected || isSpeedOrCadenceCheat) {
+      _lastTrackedKm = snap.totalKm;
+      _lastTrackedSteps = snap.stepCount;
+
       if (state.activeRoom != null) {
         _socketService.sendRunDelta(
           raidId: state.activeRoom!.id,
@@ -716,18 +758,17 @@ class RaidNotifier extends Notifier<RaidBattleState> {
           spm: 0,
         );
       }
-      state = state.copyWith(
-        cheatWarningMessage:
-            snap.cheatReason ?? '비정상 이동(치팅)이 감지되어 보스 타격이 무효화되었습니다.',
-        combatLogs: [
-          '🚫 [치팅 감지] $_currentNickname 공격 무효화!',
-          ...state.combatLogs,
-        ].take(6).toList(),
-      );
+
+      final reason = snap.cheatReason ??
+          (snap.speedKmh >= 28.0
+              ? '비정상 이동 속도(${snap.speedKmh.toStringAsFixed(1)} km/h)가 감지되어 보스 타격이 무효화되었습니다.'
+              : '걸음 케이던스(SPM) 미감지 상태에서 거리가 급증하여 보스 타격이 무효화되었습니다.');
+
+      _triggerCheatWarning(reason);
       return;
     }
 
-    final deltaKm = (snap.totalKm - _lastTrackedKm).clamp(0.0, 10.0);
+    final deltaKm = rawDeltaKm;
     final deltaSteps = (snap.stepCount - _lastTrackedSteps).clamp(0, 100000);
     _lastTrackedKm = snap.totalKm;
     _lastTrackedSteps = snap.stepCount;
@@ -735,8 +776,10 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     _pendingDeltaKm += deltaKm;
     _pendingStepCount += deltaSteps;
 
-    final nextHp =
+    final rawNextHp =
         (state.bossRemainingHp - deltaKm).clamp(0.0, state.bossMaxHp);
+    final defeated = rawNextHp <= 0.005;
+    final nextHp = defeated ? 0.0 : rawNextHp;
 
     final updatedRanks = state.rankings.map((r) {
       if (r.isMe) {
@@ -751,12 +794,16 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     }).toList()
       ..sort((a, b) => b.distanceKm.compareTo(a.distanceKm));
 
-    final updatedLogs = deltaKm > 0
-        ? [
-            '⚔️ $_currentNickname 타격! -${deltaKm.toStringAsFixed(2)}km (${snap.spm} SPM)',
-            ...state.combatLogs,
-          ].take(6).toList()
-        : state.combatLogs;
+    final updatedLogs = [
+      if (deltaKm > 0)
+        '⚔️ $_currentNickname 타격! -${deltaKm.toStringAsFixed(2)}km (${snap.spm} SPM)',
+      if (defeated) '🎉 [${state.activeRoom?.bossName ?? "보스"}] 토벌 성공!',
+      ...state.combatLogs,
+    ].take(6).toList();
+
+    if (defeated) {
+      _stopBattleTimersAndTracker();
+    }
 
     state = state.copyWith(
       myDistanceKm: snap.totalKm,
@@ -765,11 +812,10 @@ class RaidNotifier extends Notifier<RaidBattleState> {
       bossRemainingHp: nextHp,
       rankings: updatedRanks,
       combatLogs: updatedLogs,
-      isCompleted: nextHp <= 0,
+      isCompleted: defeated,
     );
   }
 
-  /// 파티원 중도 이탈 시 남은 인원 비율에 맞춰 보스 목표 HP 보정
   void simulatePartyMemberAbandon() {
     if (!state.isInBattle || state.rankings.length <= 1) return;
     final leavingMember = state.rankings.firstWhere(
@@ -792,11 +838,17 @@ class RaidNotifier extends Notifier<RaidBattleState> {
         double.parse((state.bossMaxHp * ratio).toStringAsFixed(2));
     final adjustedRemainingHp =
         double.parse((state.bossRemainingHp * ratio).toStringAsFixed(2));
+    final alreadyDefeated = adjustedRemainingHp <= 0.005;
+
+    if (alreadyDefeated) {
+      _stopBattleTimersAndTracker();
+    }
 
     state = state.copyWith(
       bossMaxHp: adjustedMaxHp,
-      bossRemainingHp: adjustedRemainingHp,
+      bossRemainingHp: alreadyDefeated ? 0.0 : adjustedRemainingHp,
       rankings: remainingRanks,
+      isCompleted: alreadyDefeated,
       toastNoticeMessage:
           '⚠️ [$leftNickname] 중도 이탈! 남은 $afterCount인 기준으로 목표 거리가 ${adjustedMaxHp.toStringAsFixed(1)}km로 보정되었습니다.',
       combatLogs: [
@@ -846,17 +898,26 @@ class RaidNotifier extends Notifier<RaidBattleState> {
   }
 
   void finishRaidAndShowResult() {
-    _battleSecondTimer?.cancel();
-    _delta10SecTimer?.cancel();
-    _trackerSub?.cancel();
-    unawaited(_trackerService.stopTracking());
-    state = state.copyWith(isCompleted: true);
+    _stopBattleTimersAndTracker();
+    state = state.copyWith(
+      bossRemainingHp: 0.0,
+      isCompleted: true,
+    );
   }
 
-  /// 본인 무단 이탈 패널티 부여(-15 RP · 30분 매칭 제한) + 서버 API/소켓 통보
+  Future<void> confirmBossDefeatedAndReturnToLobby() async {
+    final defeatedBossName = state.activeRoom?.bossName ?? '레이드 보스';
+    _syncRaidToMyPage(isDefeated: true);
+    await exitRaidBattle(
+      toastMessage: '🏆 [$defeatedBossName] 토벌 완료! 마이페이지와 목록에 반영되었습니다.',
+    );
+  }
+
   Future<void> abandonRaidWithPenalty() async {
     const rpPenalty = -15;
     final restrictedUntil = DateTime.now().add(const Duration(minutes: 30));
+
+    _syncRaidToMyPage(isDefeated: false);
 
     if (state.activeRoom != null) {
       _socketService.emitAbandonPenalty(
@@ -880,10 +941,7 @@ class RaidNotifier extends Notifier<RaidBattleState> {
     final nextRpDelta = state.penaltyRpDelta + rpPenalty;
     final nextAbandonCount = state.abandonCount + 1;
 
-    _battleSecondTimer?.cancel();
-    _delta10SecTimer?.cancel();
-    _trackerSub?.cancel();
-    await _trackerService.stopTracking();
+    _stopBattleTimersAndTracker();
 
     state = state.copyWith(
       isInBattle: false,
@@ -906,10 +964,7 @@ class RaidNotifier extends Notifier<RaidBattleState> {
   }
 
   Future<void> exitRaidBattle({String? toastMessage}) async {
-    _battleSecondTimer?.cancel();
-    _delta10SecTimer?.cancel();
-    _trackerSub?.cancel();
-    await _trackerService.stopTracking();
+    _stopBattleTimersAndTracker();
 
     state = state.copyWith(
       isInBattle: false,

@@ -4,6 +4,9 @@ class ApiConstants {
   static const String baseUrl = 'http://192.168.114.126:3000';
   static const String socketUrl = 'http://192.168.114.126:3000';
 
+  // Health
+  static const String health = '/api/health';
+
   // Auth (백엔드 실제 API 경로 반영)
   static const String checkEmail = '/api/auth/check-email';
   static const String signup = '/api/auth/register';

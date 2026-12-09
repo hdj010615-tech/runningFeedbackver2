@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/api_constants.dart';
+import '../../mypage/providers/mypage_provider.dart';
 import '../services/running_tracker_service.dart';
 
 enum RunningModeType {
@@ -18,6 +19,11 @@ class RunningState {
   final int stepCount;
   final int spm;
   final int elapsedSeconds;
+
+  // 개인 러닝 본인 위치 및 경로 좌표
+  final double? latitude;
+  final double? longitude;
+  final List<GeoLatLng> routePoints;
 
   // REQ-RUN-02: 티어 상승용 러닝 목표 스펙
   final double targetDistanceKm;
@@ -41,6 +47,9 @@ class RunningState {
     this.stepCount = 0,
     this.spm = 0,
     this.elapsedSeconds = 0,
+    this.latitude = 35.1465,
+    this.longitude = 129.0072,
+    this.routePoints = const [],
     this.targetDistanceKm = 3.0,
     this.targetPaceSecPerKm = 330,
     this.timeLimitSeconds = 1200,
@@ -69,10 +78,12 @@ class RunningState {
     return "$m'$s\"/km";
   }
 
-  int get remainingSeconds => (timeLimitSeconds - elapsedSeconds).clamp(0, timeLimitSeconds);
+  int get remainingSeconds =>
+      (timeLimitSeconds - elapsedSeconds).clamp(0, timeLimitSeconds);
 
-  double get tierDistanceProgress =>
-      targetDistanceKm > 0 ? (distanceKm / targetDistanceKm).clamp(0.0, 1.0) : 0.0;
+  double get tierDistanceProgress => targetDistanceKm > 0
+      ? (distanceKm / targetDistanceKm).clamp(0.0, 1.0)
+      : 0.0;
 
   bool get isPaceOnTarget {
     if (distanceKm < 0.05) return true;
@@ -88,6 +99,9 @@ class RunningState {
     int? stepCount,
     int? spm,
     int? elapsedSeconds,
+    double? latitude,
+    double? longitude,
+    List<GeoLatLng>? routePoints,
     double? targetDistanceKm,
     int? targetPaceSecPerKm,
     int? timeLimitSeconds,
@@ -106,6 +120,9 @@ class RunningState {
       stepCount: stepCount ?? this.stepCount,
       spm: spm ?? this.spm,
       elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      routePoints: routePoints ?? this.routePoints,
       targetDistanceKm: targetDistanceKm ?? this.targetDistanceKm,
       targetPaceSecPerKm: targetPaceSecPerKm ?? this.targetPaceSecPerKm,
       timeLimitSeconds: timeLimitSeconds ?? this.timeLimitSeconds,
@@ -145,7 +162,11 @@ class RunningNotifier extends Notifier<RunningState> {
 
   void selectMode(RunningModeType mode) {
     if (state.isTracking) return;
-    state = state.copyWith(mode: mode, clearCheatAlert: true, isInvalidatedByCheat: false);
+    state = state.copyWith(
+      mode: mode,
+      clearCheatAlert: true,
+      isInvalidatedByCheat: false,
+    );
   }
 
   Future<void> toggleTestMode(bool enabled) async {
@@ -190,6 +211,9 @@ class RunningNotifier extends Notifier<RunningState> {
       stepCount: 0,
       spm: 0,
       elapsedSeconds: 0,
+      latitude: _trackerService.currentLatitude ?? state.latitude,
+      longitude: _trackerService.currentLongitude ?? state.longitude,
+      routePoints: const [],
       isInvalidatedByCheat: false,
       clearCheatAlert: true,
       submitResultMessage: null,
@@ -203,7 +227,8 @@ class RunningNotifier extends Notifier<RunningState> {
       final nextSec = state.elapsedSeconds + 1;
       state = state.copyWith(elapsedSeconds: nextSec);
 
-      if (state.mode == RunningModeType.tierChallenge && nextSec >= state.timeLimitSeconds) {
+      if (state.mode == RunningModeType.tierChallenge &&
+          nextSec >= state.timeLimitSeconds) {
         finishAndSubmitRun();
       }
     });
@@ -223,6 +248,9 @@ class RunningNotifier extends Notifier<RunningState> {
         speedKmh: snap.speedKmh,
         stepCount: snap.stepCount,
         spm: snap.spm,
+        latitude: snap.latitude ?? state.latitude,
+        longitude: snap.longitude ?? state.longitude,
+        routePoints: snap.routePoints,
         isInvalidatedByCheat: true,
         cheatAlertMessage: snap.cheatReason ?? '비정상 이동(치팅)이 감지되어 러닝 기록이 무효화되었습니다.',
       );
@@ -234,6 +262,9 @@ class RunningNotifier extends Notifier<RunningState> {
       speedKmh: snap.speedKmh,
       stepCount: snap.stepCount,
       spm: snap.spm,
+      latitude: snap.latitude ?? state.latitude,
+      longitude: snap.longitude ?? state.longitude,
+      routePoints: snap.routePoints,
     );
   }
 
@@ -253,17 +284,31 @@ class RunningNotifier extends Notifier<RunningState> {
       return;
     }
 
-    state = state.copyWith(isTracking: false, isSubmitting: true);
-
-    final isTierPassed = state.mode == RunningModeType.tierChallenge &&
-        state.distanceKm >= state.targetDistanceKm &&
+    final finishedDistanceKm = state.distanceKm;
+    final finishedDurationSec = state.elapsedSeconds;
+    final finishedPace = state.formattedCurrentPace;
+    final isTierChallenge = state.mode == RunningModeType.tierChallenge;
+    final isTierPassed = isTierChallenge &&
+        finishedDistanceKm >= state.targetDistanceKm &&
         state.isPaceOnTarget;
 
+    if (finishedDistanceKm > 0) {
+      ref.read(mypageProvider.notifier).recordSoloRun(
+            distanceKm: finishedDistanceKm,
+            durationSec: finishedDurationSec,
+            avgPace: finishedPace,
+            isTierChallenge: isTierChallenge,
+            tierPassed: isTierPassed,
+          );
+    }
+
+    state = state.copyWith(isTracking: false, isSubmitting: true);
+
     final payload = {
-      'mode': state.mode == RunningModeType.free ? 'FREE' : 'TIER_CHALLENGE',
-      'distanceKm': double.parse(state.distanceKm.toStringAsFixed(3)),
-      'durationSec': state.elapsedSeconds,
-      'avgPace': state.formattedCurrentPace,
+      'mode': isTierChallenge ? 'TIER_CHALLENGE' : 'FREE',
+      'distanceKm': double.parse(finishedDistanceKm.toStringAsFixed(3)),
+      'durationSec': finishedDurationSec,
+      'avgPace': finishedPace,
       'stepCount': state.stepCount,
       'avgSpm': state.spm,
       'tierPassed': isTierPassed,
@@ -273,20 +318,21 @@ class RunningNotifier extends Notifier<RunningState> {
       await _dio.post('/api/runs', data: payload);
       state = state.copyWith(
         isSubmitting: false,
-        submitResultMessage: state.mode == RunningModeType.tierChallenge
+        submitResultMessage: isTierChallenge
             ? (isTierPassed
-                ? '티어 승급 챌린지 성공! 기록이 서버에 저장되었습니다.'
+                ? '티어 승급 챌린지 성공! 기록이 마이페이지와 서버에 저장되었습니다.'
                 : '목표 거리/페이스 미달성 — 일반 러닝 기록으로 저장되었습니다.')
-            : '개인 프리 러닝 기록(${state.distanceKm.toStringAsFixed(2)}km)이 저장되었습니다!',
+            : '개인 프리 러닝 기록(${finishedDistanceKm.toStringAsFixed(2)}km)이 저장되었습니다!',
       );
     } catch (_) {
       state = state.copyWith(
         isSubmitting: false,
         submitResultMessage:
-            '[로컬 검증 완료] ${state.distanceKm.toStringAsFixed(2)}km / ${state.stepCount}보 기록 정산 완료',
+            '[로컬 검증 완료] ${finishedDistanceKm.toStringAsFixed(2)}km / ${state.stepCount}보 기록 정산 완료',
       );
     }
   }
 }
 
-final runningProvider = NotifierProvider<RunningNotifier, RunningState>(RunningNotifier.new);
+final runningProvider =
+    NotifierProvider<RunningNotifier, RunningState>(RunningNotifier.new);

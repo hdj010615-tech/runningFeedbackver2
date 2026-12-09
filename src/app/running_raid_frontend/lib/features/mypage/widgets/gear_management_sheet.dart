@@ -2,12 +2,23 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef GearSlotMap = Map<String, GearItem>;
+
+class GearSaveResult {
+  final bool success;
+  final GearSlotMap gears;
+
+  const GearSaveResult({
+    required this.success,
+    required this.gears,
+  });
+}
 
 class GearItem {
   final String category; // '헤어밴드', '러닝 복장', '신발'
@@ -59,19 +70,30 @@ class GearItem {
         'maxLifeKm': maxLifeKm,
         'registeredDate': registeredDate,
         'photoPath': photoPath,
+        'photoBase64': photoBytes != null ? base64Encode(photoBytes!) : null,
       };
 
   factory GearItem.fromJson(
     Map<String, dynamic> json, {
     Uint8List? loadedPhotoBytes,
   }) {
+    Uint8List? resolvedBytes = loadedPhotoBytes;
+    if (resolvedBytes == null) {
+      final b64 = json['photoBase64'] as String?;
+      if (b64 != null && b64.isNotEmpty) {
+        try {
+          resolvedBytes = base64Decode(b64);
+        } catch (_) {}
+      }
+    }
+
     return GearItem(
       category: json['category'] as String? ?? '신발',
       name: json['name'] as String? ?? '러닝 장비',
       accumulatedKm: (json['accumulatedKm'] as num?)?.toDouble() ?? 0.0,
       maxLifeKm: (json['maxLifeKm'] as num?)?.toDouble() ?? 600.0,
       registeredDate: json['registeredDate'] as String? ?? '2026.12.01',
-      photoBytes: loadedPhotoBytes,
+      photoBytes: resolvedBytes,
       photoPath: json['photoPath'] as String?,
     );
   }
@@ -115,6 +137,8 @@ class GearStorageService {
     Uint8List? bytes,
     String? previousPath,
   ) async {
+    if (kIsWeb) return null;
+
     try {
       if (bytes == null) {
         if (previousPath != null && previousPath.isNotEmpty) {
@@ -142,10 +166,22 @@ class GearStorageService {
     }
   }
 
+  static Future<bool> hasSavedGears() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final raw = prefs.getString(_prefsKey);
+      return raw != null && raw.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<GearSlotMap> loadGears() async {
     final fallback = defaultGears();
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
       final raw = prefs.getString(_prefsKey);
       if (raw == null || raw.isEmpty) {
         return fallback;
@@ -159,7 +195,7 @@ class GearStorageService {
         if (entry is Map<String, dynamic>) {
           Uint8List? bytes;
           final path = entry['photoPath'] as String?;
-          if (path != null && path.isNotEmpty) {
+          if (!kIsWeb && path != null && path.isNotEmpty) {
             try {
               final file = File(path);
               if (await file.exists()) {
@@ -181,7 +217,7 @@ class GearStorageService {
     }
   }
 
-  static Future<GearSlotMap> saveGears(
+  static Future<GearSaveResult> saveGears(
     GearSlotMap gears,
   ) async {
     final fallback = defaultGears();
@@ -191,7 +227,8 @@ class GearStorageService {
     for (final category in _categories) {
       final item = gears[category] ?? fallback[category]!;
       Uint8List? effectiveBytes = item.photoBytes;
-      if (effectiveBytes == null &&
+      if (!kIsWeb &&
+          effectiveBytes == null &&
           item.photoPath != null &&
           item.photoPath!.isNotEmpty) {
         try {
@@ -218,10 +255,13 @@ class GearStorageService {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefsKey, jsonEncode(jsonMap));
-    } catch (_) {}
-
-    return savedMap;
+      final encoded = jsonEncode(jsonMap);
+      final ok = await prefs.setString(_prefsKey, encoded);
+      await prefs.reload();
+      return GearSaveResult(success: ok, gears: savedMap);
+    } catch (_) {
+      return GearSaveResult(success: false, gears: savedMap);
+    }
   }
 }
 
@@ -260,13 +300,17 @@ class _GearManagementSheetState extends State<GearManagementSheet> {
   }
 
   Future<void> _loadInitialGears() async {
+    final alreadySaved = await GearStorageService.hasSavedGears();
     final loaded = await GearStorageService.loadGears();
-    if (widget.initialGears != null && widget.initialGears!.isNotEmpty) {
+
+    if (!alreadySaved &&
+        widget.initialGears != null &&
+        widget.initialGears!.isNotEmpty) {
       loaded.addAll(widget.initialGears!);
       final persisted = await GearStorageService.saveGears(loaded);
       if (!mounted) return;
       setState(() {
-        _gears = persisted;
+        _gears = persisted.gears;
         _isLoading = false;
       });
       return;
@@ -302,26 +346,39 @@ class _GearManagementSheetState extends State<GearManagementSheet> {
         _isSaving = true;
       });
 
-      final savedGears = await GearStorageService.saveGears(nextGears);
+      final saveResult = await GearStorageService.saveGears(nextGears);
       if (!mounted) return;
       setState(() {
-        _gears = savedGears;
+        _gears = saveResult.gears;
         _isSaving = false;
       });
+
+      if (!saveResult.success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('장비 저장에 실패했습니다. 사진 용량이나 저장소를 확인해 주세요.'),
+          ),
+        );
+      }
     }
   }
 
   Future<void> _openRegisteredGearListScreen() async {
-    if (_isSaving) {
-      final saved = await GearStorageService.saveGears(_gears);
-      if (!mounted) return;
-      setState(() {
-        _gears = saved;
-        _isSaving = false;
-      });
+    final saveResult = await GearStorageService.saveGears(_gears);
+    if (!mounted) return;
+    setState(() {
+      _gears = saveResult.gears;
+      _isSaving = false;
+    });
+
+    if (!saveResult.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('저장 확인 중 문제가 발생했습니다. 현재 장비 목록을 표시합니다.'),
+        ),
+      );
     }
 
-    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => _RegisteredGearListScreen(
@@ -993,7 +1050,8 @@ class _GearCameraCaptureScreenState extends State<_GearCameraCaptureScreen> {
       final picker = ImagePicker();
       final picked = await picker.pickImage(
         source: ImageSource.camera,
-        imageQuality: 85,
+        maxWidth: 400,
+        imageQuality: 55,
       );
 
       if (picked != null) {
@@ -1007,7 +1065,8 @@ class _GearCameraCaptureScreenState extends State<_GearCameraCaptureScreen> {
         final picker = ImagePicker();
         final picked = await picker.pickImage(
           source: ImageSource.gallery,
-          imageQuality: 85,
+          maxWidth: 400,
+          imageQuality: 55,
         );
         if (picked != null) {
           final bytes = await picked.readAsBytes();
@@ -1438,14 +1497,18 @@ class _RegisteredGearListScreen extends StatelessWidget {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    '등록일: ${gear.registeredDate}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white70,
+                                  Expanded(
+                                    child: Text(
+                                      '[${gear.category}] ${gear.name} · ${gear.registeredDate}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white70,
+                                      ),
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     gear.category == '신발'
                                         ? '${gear.accumulatedKm.toStringAsFixed(1)} / 600.0 km'

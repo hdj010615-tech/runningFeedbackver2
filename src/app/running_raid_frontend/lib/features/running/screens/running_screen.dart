@@ -615,11 +615,13 @@ class _RunningScreenState extends ConsumerState<RunningScreen>
   }
 
   Future<void> _startGpsTracking() async {
+    if (!mounted || _phase != _RunPhase.running) return;
     await _positionSub?.cancel();
     await _trackerSub?.cancel();
 
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!mounted || _phase != _RunPhase.running) return;
       if (!serviceEnabled) {
         if (mounted) {
           setState(() {
@@ -630,9 +632,11 @@ class _RunningScreenState extends ConsumerState<RunningScreen>
       }
 
       var permission = await Geolocator.checkPermission();
+      if (!mounted || _phase != _RunPhase.running) return;
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
+      if (!mounted || _phase != _RunPhase.running) return;
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         if (mounted) {
@@ -648,6 +652,26 @@ class _RunningScreenState extends ConsumerState<RunningScreen>
           _gpsStatusMessage = 'GPS 실시간 추적 중';
         });
       }
+
+      _trackerSub = _trackerService.snapshotStream.listen((snap) {
+        if (!mounted || _phase != _RunPhase.running) return;
+        if (snap.latitude == null || snap.longitude == null) return;
+
+        final nextPt = LatLng(snap.latitude!, snap.longitude!);
+        setState(() {
+          final addedMeters = _tryAppendGpsPoint(nextPt);
+          if (addedMeters > 0) {
+            _distanceMeters += addedMeters;
+            _markMovingNow();
+          }
+          if (snap.spm > 0) {
+            _cadence = snap.spm;
+          }
+        });
+        _syncCharacterAnimation();
+      });
+
+      await _trackerService.startTracking(mockMode: false);
 
       final initialPos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
@@ -674,24 +698,6 @@ class _RunningScreenState extends ConsumerState<RunningScreen>
           force: true,
         );
       }
-
-      _trackerSub = _trackerService.snapshotStream.listen((snap) {
-        if (!mounted || _phase != _RunPhase.running) return;
-        if (snap.latitude == null || snap.longitude == null) return;
-
-        final nextPt = LatLng(snap.latitude!, snap.longitude!);
-        setState(() {
-          final addedMeters = _tryAppendGpsPoint(nextPt);
-          if (addedMeters > 0) {
-            _distanceMeters += addedMeters;
-            _markMovingNow();
-          }
-          if (snap.spm > 0) {
-            _cadence = snap.spm;
-          }
-        });
-        _syncCharacterAnimation();
-      });
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -774,6 +780,7 @@ class _RunningScreenState extends ConsumerState<RunningScreen>
     _motionIdleTimer?.cancel();
     _positionSub?.cancel();
     _trackerSub?.cancel();
+    unawaited(_trackerService.stopTracking());
     setState(() {
       _isActivelyMoving = false;
       _phase = _RunPhase.paused;
@@ -792,6 +799,7 @@ class _RunningScreenState extends ConsumerState<RunningScreen>
     _motionIdleTimer?.cancel();
     _positionSub?.cancel();
     _trackerSub?.cancel();
+    unawaited(_trackerService.stopTracking());
     setState(() {
       _isAutoSimulating = false;
       _isActivelyMoving = false;

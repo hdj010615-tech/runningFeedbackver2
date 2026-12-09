@@ -39,7 +39,8 @@ class DevMockPanel extends StatelessWidget {
                   Icon(
                     Icons.developer_mode_rounded,
                     size: 18,
-                    color: isTestMode ? const Color(0xFF00E676) : Colors.black54,
+                    color:
+                        isTestMode ? const Color(0xFF00E676) : Colors.black54,
                   ),
                   const SizedBox(width: 6),
                   Text(
@@ -55,7 +56,9 @@ class DevMockPanel extends StatelessWidget {
                     isTestMode ? 'Mock 활성 (실센서 차단)' : '실제 GPS/만보기',
                     style: TextStyle(
                       fontSize: 11,
-                      color: isTestMode ? const Color(0xFF00E676) : Colors.black54,
+                      color: isTestMode
+                          ? const Color(0xFF00E676)
+                          : Colors.black54,
                     ),
                   ),
                 ],
@@ -78,7 +81,8 @@ class DevMockPanel extends StatelessWidget {
                     label: const Text(
                       '정상 주행\n(+0.15km / 160 SPM)',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF2E7D32),
@@ -98,7 +102,8 @@ class DevMockPanel extends StatelessWidget {
                     label: const Text(
                       '차량 치팅\n(+0.50km / 0 SPM)',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFC62828),

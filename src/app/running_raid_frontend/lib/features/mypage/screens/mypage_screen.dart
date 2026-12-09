@@ -483,8 +483,9 @@ class MyPageScreen extends ConsumerWidget {
                         height: 52 * ratio,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(4),
-                          color:
-                              hasRun ? null : Colors.white.withValues(alpha: 0.12),
+                          color: hasRun
+                              ? null
+                              : Colors.white.withValues(alpha: 0.12),
                           gradient: hasRun
                               ? LinearGradient(
                                   begin: Alignment.bottomCenter,
@@ -529,7 +530,7 @@ class MyPageScreen extends ConsumerWidget {
           child: Column(
             children: [
               _metricLine(
-                  '평균 거리', '${data.soloDistanceKm.toStringAsFixed(2)} km'),
+                  '누적 거리', '${data.soloDistanceKm.toStringAsFixed(2)} km'),
               _metricLine('평균 페이스', paceDisplay),
               if (data.recentRuns.isNotEmpty) ...[
                 Padding(
@@ -582,7 +583,7 @@ class MyPageScreen extends ConsumerWidget {
             children: [
               _metricLine('총 참여 횟수', '${data.totalRaidCount} 회'),
               _metricLine(
-                  '평균 레이드 거리', '${data.raidDistanceKm.toStringAsFixed(2)} km'),
+                  '누적 레이드 거리', '${data.raidDistanceKm.toStringAsFixed(2)} km'),
               _metricLine('레이드 평균 페이스', raidPaceDisplay),
               if (data.totalRaidCount == 0)
                 Padding(

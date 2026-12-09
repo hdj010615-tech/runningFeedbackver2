@@ -30,6 +30,7 @@ final mypageProvider =
 class MyPageNotifier extends StateNotifier<AsyncValue<MyPageSummary>> {
   final MyPageRepository _repo;
   final String _nickname;
+  int _nextRunId = 1;
 
   MyPageNotifier(this._repo, this._nickname)
       : super(AsyncValue.data(createInitialMyPageSummary(_nickname))) {
@@ -37,40 +38,111 @@ class MyPageNotifier extends StateNotifier<AsyncValue<MyPageSummary>> {
   }
 
   Future<void> load() async {
-    state = const AsyncValue.loading();
-    try {
-      final fetched = await _repo.fetchSummary(_nickname);
-      state = AsyncValue.data(fetched);
-    } catch (e, st) {
-      state = AsyncValue.error(e, st);
-    }
+    final current = state.value ?? createInitialMyPageSummary(_nickname);
+    state = AsyncValue.data(current);
   }
 
-  /// 초반 티어 및 모든 러닝/레이드/출석 기록을 0으로 초기화
   void resetToStarterState() {
+    _nextRunId = 1;
     state = AsyncValue.data(createInitialMyPageSummary(_nickname));
   }
 
-  Future<void> checkIn() async {
-    final current = state.value;
-    if (current == null || current.isCheckedInToday) return;
+  void checkIn() {
+    final current = state.value ?? createInitialMyPageSummary(_nickname);
+    if (current.isCheckedInToday) return;
 
-    await _repo.checkInAttendance();
     state = AsyncValue.data(
       current.copyWith(
-        isCheckedInToday: true,
         attendanceStreak: current.attendanceStreak + 1,
+        isCheckedInToday: true,
       ),
     );
   }
 
-  Future<void> updateProfileImage(String localPath) async {
-    final current = state.value;
-    if (current == null) return;
+  Future<void> updateProfileImage(String path) async {
+    final current = state.value ?? createInitialMyPageSummary(_nickname);
+    state = AsyncValue.data(
+      current.copyWith(profileImageUrl: path),
+    );
+  }
 
-    final uploadedUrl = await _repo.uploadProfileImage(localPath);
-    if (uploadedUrl != null) {
-      state = AsyncValue.data(current.copyWith(profileImageUrl: uploadedUrl));
-    }
+  void recordSoloRun({
+    required double distanceKm,
+    required int durationSec,
+    required String avgPace,
+    bool isTierChallenge = false,
+    bool tierPassed = false,
+  }) {
+    final current = state.value ?? createInitialMyPageSummary(_nickname);
+    final safeKm = distanceKm < 0 ? 0.0 : distanceKm;
+    final updatedSoloKm =
+        double.parse((current.soloDistanceKm + safeKm).toStringAsFixed(2));
+    final nextPace =
+        (avgPace.isNotEmpty && avgPace != "--'--\"") ? avgPace : current.avgPace;
+
+    final newItem = RunRecordItem(
+      runId: _nextRunId++,
+      date: DateTime.now().toIso8601String().split('T').first,
+      distanceKm: double.parse(safeKm.toStringAsFixed(2)),
+      avgPace: nextPace,
+      durationSeconds: durationSec,
+      mode: isTierChallenge ? 'TIER' : 'FREE',
+    );
+
+    state = AsyncValue.data(
+      MyPageSummary(
+        nickname: current.nickname,
+        profileImageUrl: current.profileImageUrl,
+        soloDistanceKm: updatedSoloKm,
+        raidDistanceKm: current.raidDistanceKm,
+        attendanceStreak: current.attendanceStreak,
+        isCheckedInToday: current.isCheckedInToday,
+        totalRaidCount: current.totalRaidCount,
+        tier: current.tier,
+        avgPace: nextPace,
+        recentRuns: [newItem, ...current.recentRuns],
+      ),
+    );
+  }
+
+  void recordRaidResult({
+    required String bossName,
+    required double myDistanceKm,
+    required int durationSec,
+    required String paceText,
+    required bool isDefeated,
+  }) {
+    final current = state.value ?? createInitialMyPageSummary(_nickname);
+    final safeKm = myDistanceKm < 0 ? 0.0 : myDistanceKm;
+    final updatedRaidKm =
+        double.parse((current.raidDistanceKm + safeKm).toStringAsFixed(2));
+    final updatedRaidCount =
+        isDefeated ? current.totalRaidCount + 1 : current.totalRaidCount;
+    final nextPace =
+        (paceText.isNotEmpty && paceText != "--'--\"") ? paceText : current.avgPace;
+
+    final newItem = RunRecordItem(
+      runId: _nextRunId++,
+      date: DateTime.now().toIso8601String().split('T').first,
+      distanceKm: double.parse(safeKm.toStringAsFixed(2)),
+      avgPace: nextPace,
+      durationSeconds: durationSec,
+      mode: 'FREE',
+    );
+
+    state = AsyncValue.data(
+      MyPageSummary(
+        nickname: current.nickname,
+        profileImageUrl: current.profileImageUrl,
+        soloDistanceKm: current.soloDistanceKm,
+        raidDistanceKm: updatedRaidKm,
+        attendanceStreak: current.attendanceStreak,
+        isCheckedInToday: current.isCheckedInToday,
+        totalRaidCount: updatedRaidCount,
+        tier: current.tier,
+        avgPace: nextPace,
+        recentRuns: [newItem, ...current.recentRuns],
+      ),
+    );
   }
 }
